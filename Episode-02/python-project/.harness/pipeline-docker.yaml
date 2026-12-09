@@ -138,7 +138,7 @@ pipeline:
                     command: |-
                       echo "=== Step 6: Waiting 1 minute ==="
                       echo "Giving Docker Hub time to process the push..."
-                      sleep 60
+                      sleep 45
                       echo "=== Done waiting! Proceeding to cleanup ==="
 
               # Step 7: Delete Docker Hub repository image and verify
