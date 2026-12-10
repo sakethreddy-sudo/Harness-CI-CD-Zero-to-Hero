@@ -105,19 +105,31 @@ pipeline:
                   spec:
                     shell: Sh
                     command: |-
-                      set -e
                       echo "=== Step 7: Deleting Docker Hub Image ==="
                       echo ""
-                      LOGIN_RESP=$(curl -sS -w "\nHTTP_STATUS:%{http_code}" -H "Content-Type: application/json" -X POST -d '{"username":"<+variable.docker_username>","password":"<+secrets.getValue("docker-hub-password")>"}' https://hub.docker.com/v2/users/login/) || { echo "curl to Docker Hub login failed (see error above)"; exit 1; }
-                      echo "$LOGIN_RESP" | sed 's/"token": *"[^"]*"/"token":"***"/'
-                      TOKEN=$(echo "$LOGIN_RESP" | sed '/^HTTP_STATUS:/d' | python3 -c "import sys,json; print(json.load(sys.stdin)['token'])")
+                      TOKEN=""
+                      for i in 1 2 3 4 5; do
+                        RESP=$(curl -sS --max-time 30 -w "\nHTTP_STATUS:%{http_code}" -H "Content-Type: application/json" -X POST -d '{"username":"<+variable.docker_username>","password":"<+secrets.getValue("docker-hub-password")>"}' https://hub.docker.com/v2/users/login/) || RESP=""
+                        CODE=$(echo "$RESP" | sed -n 's/^HTTP_STATUS://p')
+                        echo "Login attempt $i: HTTP ${CODE:-none}"
+                        if [ "$CODE" = "200" ]; then
+                          TOKEN=$(echo "$RESP" | sed '/^HTTP_STATUS:/d' | python3 -c "import sys,json; print(json.load(sys.stdin)['token'])")
+                          break
+                        fi
+                        echo "$RESP" | sed '/^HTTP_STATUS:/d' | head -c 300
+                        echo ""
+                        sleep $((i * 10))
+                      done
+                      if [ -z "$TOKEN" ]; then
+                        echo "WARNING: Could not log in to Docker Hub API after 5 attempts. Skipping repository deletion."
+                        exit 0
+                      fi
                       echo "Logged in to Docker Hub API"
                       echo ""
                       echo "Deleting entire repository: <+variable.docker_username>/python-harness-app"
-                      curl -sS -X DELETE -H "Authorization: JWT $TOKEN" https://hub.docker.com/v2/repositories/<+variable.docker_username>/python-harness-app/
+                      curl -sS -X DELETE -H "Authorization: JWT $TOKEN" https://hub.docker.com/v2/repositories/<+variable.docker_username>/python-harness-app/ || echo "WARNING: delete request failed"
                       echo ""
-                      echo "=== Repository Deleted! ==="
-                      echo "Next run will create it fresh again."
+                      echo "=== Cleanup attempted ==="
               - step:
                   type: Run
                   name: Final Verify
@@ -144,6 +156,6 @@ pipeline:
                       echo "  Step 4: Image pushed to Docker Hub ✅"
                       echo "  Step 5: Push verified ✅"
                       echo "  Step 6: Waited 1 minute ✅"
-                      echo "  Step 7: Image deleted from Docker Hub ✅"
-                      echo "  Step 8: Deletion verified ✅"
+                      echo "  Step 7: Cleanup attempted"
+                      echo "  Step 8: Final check done"
                       echo "========================================="
